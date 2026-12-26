@@ -4,14 +4,16 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
-import android.os.Build;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -31,13 +33,21 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
+    private static final int BG = Color.rgb(10, 12, 17);
+    private static final int CARD = Color.rgb(20, 24, 33);
+    private static final int CARD2 = Color.rgb(28, 34, 47);
+    private static final int ACCENT = Color.rgb(61, 123, 255);
+    private static final int ACCENT2 = Color.rgb(122, 92, 255);
+    private static final int TEXT = Color.rgb(240, 243, 250);
+    private static final int MUTED = Color.rgb(148, 160, 178);
+    private static final int GREEN = Color.rgb(63, 200, 130);
+    private static final int REQ_IMPORT = 4101;
+
     private FrameLayout root;
     private LinearLayout content;
-    private TextView titleBar;
+    private String pendingCategory = ImportManager.OTHER;
     private int currentTab = -1;
-    private final int BG = Color.rgb(11, 13, 18);
-    private final int CARD = Color.rgb(22, 26, 35);
-    private final int ACCENT = Color.rgb(61, 123, 255);
+    private float touchStartY, touchStartX;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -51,22 +61,43 @@ public final class MainActivity extends Activity {
         showHome();
     }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private TextView text(String s, float size, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(size); t.setTextColor(color);
-        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
+    }
+
+    private GradientDrawable rounded(int color, float radiusDp, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) g.setStroke(dp(1), strokeColor);
+        return g;
     }
 
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackgroundColor(CARD);
-        l.setPadding(dp(14), dp(12), dp(14), dp(12));
-        l.setElevation(6 * getResources().getDisplayMetrics().density);
+        l.setBackground(rounded(CARD, 18, Color.rgb(36, 44, 60)));
+        l.setPadding(dp(16), dp(14), dp(16), dp(14));
         return l;
+    }
+
+    private Button pillButton(String label, int bg, int textColor, int heightDp) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(15);
+        b.setTextColor(textColor);
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(rounded(bg, 14, 0));
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setMinHeight(dp(heightDp));
+        b.setStateListAnimator(null);
+        return b;
     }
 
     private void clear() {
@@ -79,49 +110,120 @@ public final class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.setPadding(dp(24), dp(24), dp(24), dp(24));
+        col.setPadding(dp(22), dp(22), dp(22), dp(22));
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
-        // Логотип L
-        TextView logo = text("L", 72, ACCENT, true);
+        // лого "L" из HUD
+        FrameLayout logoWrap = new FrameLayout(this);
+        logoWrap.setBackground(rounded(Color.rgb(26, 32, 46), 26, Color.rgb(61, 90, 150)));
+        TextView logo = text("L", 46, ACCENT, true);
         logo.setGravity(Gravity.CENTER);
-        col.addView(logo);
-        TextView name = text("Zalith Launcher", 26, Color.WHITE, true);
+        logoWrap.addView(logo, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        col.addView(logoWrap, llp);
+
+        TextView name = text("Zalith Launcher", 27, TEXT, true);
         name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(12), 0, 0);
         col.addView(name);
-        TextView sub = text("Minecraft · Java Edition", 13, Color.rgb(150, 160, 175), false);
+        TextView sub = text("Minecraft · Java Edition", 13, MUTED, false);
         sub.setGravity(Gravity.CENTER);
         col.addView(sub);
 
-        View spacer = new View(this); col.addView(spacer, new LinearLayout.LayoutParams(1, dp(24)));
+        View sp = new View(this); col.addView(sp, new LinearLayout.LayoutParams(1, dp(22)));
 
-        Button play = new Button(this);
-        play.setText("ИГРАТЬ");
-        play.setTextSize(20);
-        play.setAllCaps(false);
-        play.setTextColor(Color.WHITE);
-        play.setBackgroundColor(ACCENT);
+        Button play = pillButton("ИГРАТЬ", ACCENT, Color.WHITE, 68);
+        play.setTextSize(21);
         play.setOnClickListener(v -> launchGame());
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(64));
-        plp.setMargins(dp(24), 0, dp(24), dp(20));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(68));
         col.addView(play, plp);
 
+        // быстрые действия
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
+        qlp.setMargins(0, dp(12), 0, 0);
+        col.addView(quick, qlp);
+
+        Button imp = pillButton("Импорт файлов", CARD2, TEXT, 50);
+        imp.setOnClickListener(v -> showImportPicker());
+        quick.addView(imp, new LinearLayout.LayoutParams(0, dp(50), 1f));
+
+        View gap = new View(this);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(10), 1);
+        quick.addView(gap, glp);
+
+        Button impCat = pillButton("Импорт по категории", CARD2, TEXT, 50);
+        impCat.setOnClickListener(v -> showCategoryPicker());
+        quick.addView(impCat, new LinearLayout.LayoutParams(0, dp(50), 1f));
+
+        // вкладки
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setWeightSum(3);
-        col.addView(nav, new LinearLayout.LayoutParams(-1, -2));
-        String[] tabs = {"Настройки", "Управление", "Рендеры"};
+        String[] tabs = {"Настройки", "Управление", "Рендеры", "Импорт"};
+        boolean[] active = {false, false, false, false};
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
-            Button t = new Button(this);
-            t.setText(tabs[i]); t.setTextSize(14); t.setTextColor(Color.WHITE);
-            t.setAllCaps(false);
-            t.setBackgroundColor(Color.rgb(28, 34, 46));
+            Button t = pillButton(tabs[i], CARD2, TEXT, 54);
+            t.setTextSize(13);
             t.setOnClickListener(v -> showTab(idx));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
-            lp.setMargins(dp(3), 0, dp(3), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(54), 1f);
+            lp.setMargins(dp(3), dp(12), dp(3), 0);
             nav.addView(t, lp);
         }
+        col.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void showImportPicker() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, REQ_IMPORT);
+    }
+
+    private void showCategoryPicker() {
+        String[] items = new String[ImportManager.CATEGORY_NAMES.length];
+        for (int i = 0; i < items.length; i++) items[i] = ImportManager.CATEGORY_NAMES[i] + "  (" + ImportManager.CATEGORIES[i] + ")";
+        new AlertDialog.Builder(this)
+            .setTitle("Куда импортировать?")
+            .setItems(items, (d, which) -> {
+                pendingCategory = ImportManager.CATEGORIES[which];
+                showImportPicker();
+            })
+            .show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_IMPORT || res != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        int ok = 0;
+        StringBuilder log = new StringBuilder();
+        for (Uri u : uris) {
+            String name = ImportManager.displayName(this, u);
+            String cat = ImportManager.guessCategory(name);
+            if (pendingCategory != null && !pendingCategory.isEmpty() && !pendingCategory.equals(ImportManager.OTHER)) {
+                // если выбрана категория явно — уважаем её
+                String keep = pendingCategory;
+                pendingCategory = ImportManager.OTHER;
+                cat = keep;
+            }
+            pendingCategory = ImportManager.OTHER;
+            var f = ImportManager.importFile(this, u, cat);
+            if (f != null) {
+                ok++;
+                log.append(name).append(" → ").append(cat).append("\n");
+            }
+        }
+        Toast.makeText(this, "Импортировано: " + ok + " файл(ов)", Toast.LENGTH_SHORT).show();
+        if (ok > 0) showTab(3);
     }
 
     private void showTab(int idx) {
@@ -129,30 +231,35 @@ public final class MainActivity extends Activity {
         currentTab = idx;
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
-        sv.setPadding(dp(14), dp(12), dp(14), dp(12));
+        sv.setPadding(dp(14), dp(12), dp(14), dp(20));
+        sv.setFillViewport(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, dp(60));
         sv.addView(content);
         root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        Button back = new Button(this);
-        back.setText("‹"); back.setTextSize(24); back.setTextColor(Color.WHITE);
-        back.setAllCaps(false); back.setBackgroundColor(CARD);
+        Button back = pillButton("‹", CARD2, TEXT, 44);
+        back.setTextSize(24);
+        back.setPadding(0, 0, 0, 0);
         back.setOnClickListener(v -> showHome());
-        top.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        String[] names = {"Настройки", "Управление", "Рендеры"};
-        TextView h = text(names[idx], 20, Color.WHITE, true);
+        top.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        String[] names = {"Настройки", "Управление", "Рендеры", "Импорт"};
+        TextView h = text(names[idx], 21, TEXT, true);
         h.setPadding(dp(12), 0, 0, 0);
         top.addView(h);
         content.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        addSpace(12);
+        addSpace(14);
 
-        if (idx == 0) buildSettingsTab();
-        else if (idx == 1) buildControlsTab();
-        else buildRenderTab();
+        switch (idx) {
+            case 0: buildSettingsTab(); break;
+            case 1: buildControlsTab(); break;
+            case 2: buildRenderTab(); break;
+            default: buildImportTab(); break;
+        }
     }
 
     private void addSpace(int h) {
@@ -160,13 +267,25 @@ public final class MainActivity extends Activity {
         content.addView(v, new LinearLayout.LayoutParams(1, dp(h)));
     }
 
+    private LinearLayout.LayoutParams lpCard() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(10));
+        return lp;
+    }
+
+    private Button miniBtn(String s, View.OnClickListener l) {
+        Button b = pillButton(s, Color.rgb(40, 49, 67), TEXT, 42);
+        b.setTextSize(13);
+        return b;
+    }
+
     private void buildSettingsTab() {
         LinearLayout ram = card();
-        ram.addView(text("Оперативная память", 16, Color.WHITE, true));
-        TextView ramVal = text(LauncherConfig.ramMb(this) + " МБ", 13, Color.rgb(150, 160, 175), false);
+        ram.addView(text("Оперативная память", 17, TEXT, true));
+        TextView ramVal = text(LauncherConfig.ramMb(this) + " МБ", 13, MUTED, false);
         ram.addView(ramVal);
         SeekBar sb = new SeekBar(this);
-        sb.setMax(72); // 512..4096 шаг 512
+        sb.setMax(72);
         sb.setProgress(Math.max(0, Math.min(72, (LauncherConfig.ramMb(this) - 512) / 512)));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) {
@@ -178,55 +297,40 @@ public final class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) {}
         });
         ram.addView(sb);
-        LinearLayout ramBtns = new LinearLayout(this); ramBtns.setOrientation(LinearLayout.HORIZONTAL);
-        ramBtns.addView(miniBtn("-512", v -> { int m = Math.max(512, LauncherConfig.ramMb(this) - 512); LauncherConfig.setRamMb(this, m); sb.setProgress((m - 512) / 512); }));
-        ramBtns.addView(miniBtn("+512", v -> { int m = Math.min(8192, LauncherConfig.ramMb(this) + 512); LauncherConfig.setRamMb(this, m); sb.setProgress(Math.min(72, (m - 512) / 512)); }));
-        ram.addView(ramBtns);
+        LinearLayout rb = new LinearLayout(this); rb.setOrientation(LinearLayout.HORIZONTAL);
+        Button minus = miniBtn("-512", v -> { int m = Math.max(512, LauncherConfig.ramMb(this) - 512); LauncherConfig.setRamMb(this, m); sb.setProgress((m - 512) / 512); });
+        Button plus = miniBtn("+512", v -> { int m = Math.min(8192, LauncherConfig.ramMb(this) + 512); LauncherConfig.setRamMb(this, m); sb.setProgress(Math.min(72, (m - 512) / 512)); });
+        rb.addView(minus, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        rb.addView(plus, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        ram.addView(rb);
         content.addView(ram, lpCard());
 
-        addSpace(12);
         LinearLayout user = card();
-        user.addView(text("Ник в игре", 16, Color.WHITE, true));
+        user.addView(text("Ник в игре", 17, TEXT, true));
         EditText et = new EditText(this);
-        et.setText(LauncherConfig.username(this)); et.setTextColor(Color.WHITE);
-        et.setHint("Steve"); et.setHintTextColor(Color.rgb(110, 120, 135));
+        et.setText(LauncherConfig.username(this));
+        et.setTextColor(TEXT); et.setHint("Steve"); et.setHintTextColor(Color.rgb(105, 115, 130));
         et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setBackground(rounded(CARD2, 10, Color.rgb(46, 56, 76)));
+        et.setPadding(dp(10), dp(6), dp(10), dp(6));
         user.addView(et);
-        user.addView(miniBtn("Сохранить", v -> { LauncherConfig.setUsername(this, et.getText().toString().trim()); Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show(); }));
+        user.addView(miniBtn("Сохранить", v -> { LauncherConfig.setUsername(this, et.getText().toString().trim()); Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show(); }),
+            new LinearLayout.LayoutParams(-1, dp(42)));
         content.addView(user, lpCard());
 
-        addSpace(12);
         LinearLayout act = card();
-        act.addView(text("Активность", 16, Color.WHITE, true));
+        act.addView(text("Активность", 17, TEXT, true));
         long ms = LauncherConfig.playMillis(this);
         long h = ms / 3600000L, m = (ms / 60000L) % 60;
-        act.addView(text("Всего наиграно: " + h + " ч " + m + " м", 14, Color.rgb(190, 200, 215), false));
-        String last = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT).format(new Date(0));
-        act.addView(text("Последний запуск: " + last, 13, Color.rgb(140, 150, 165), false));
+        act.addView(text("Всего наиграно: " + h + " ч " + m + " м", 14, GREEN, false));
+        act.addView(text("Последний запуск: " + new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT).format(new Date(0)), 13, MUTED, false));
         content.addView(act, lpCard());
     }
 
-    private LinearLayout.LayoutParams lpCard() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, 0, 0, dp(4));
-        return lp;
-    }
-
-    private Button miniBtn(String s, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s); b.setTextSize(13); b.setTextColor(Color.WHITE); b.setAllCaps(false);
-        b.setBackgroundColor(Color.rgb(38, 46, 62));
-        b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
-        lp.setMargins(0, dp(6), dp(6), 0);
-        b.setLayoutParams(lp);
-        return b;
-    }
-
     private void buildControlsTab() {
-        content.addView(text("Кнопки управления", 16, Color.WHITE, true));
-        content.addView(text("Нажми на кнопку, чтобы изменить: действие, клавиша, название, прозрачность, размер.", 12, Color.rgb(150, 160, 175), false));
-        addSpace(8);
+        content.addView(text("Кнопки управления", 17, TEXT, true));
+        content.addView(text("Нажми на карточку — отредактируешь название, клавишу (клавиатура/мышь), прозрачность и размер.", 12, MUTED, false));
+        addSpace(10);
         JSONArray arr = LauncherConfig.controls(this);
         for (int i = 0; i < arr.length(); i++) {
             try {
@@ -243,13 +347,12 @@ public final class MainActivity extends Activity {
                 row.addView(cv, new LinearLayout.LayoutParams(dp(56), dp(56)));
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
-                col.setPadding(dp(10), 0, 0, 0);
-                col.addView(text(o.optString("name"), 15, Color.WHITE, true));
-                col.addView(text("Клавиша: " + o.optString("key") + "  ·  " + Math.round(o.optDouble("alpha", 0.55) * 100) + "%  ·  " + o.optInt("size", 56) + "dp", 12, Color.rgb(160, 170, 185), false));
+                col.setPadding(dp(12), 0, 0, 0);
+                col.addView(text(o.optString("name"), 16, TEXT, true));
+                col.addView(text(o.optString("key") + "  ·  " + Math.round(o.optDouble("alpha", 0.55) * 100) + "%  ·  " + o.optInt("size", 56) + " скругл.", 12, MUTED, false));
                 row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
                 row.setOnClickListener(v -> editControl(idx, o));
                 content.addView(row, lpCard());
-                addSpace(6);
             } catch (Exception ignored) {}
         }
     }
@@ -264,34 +367,35 @@ public final class MainActivity extends Activity {
         name.setText(o.optString("name")); name.setTextColor(Color.BLACK);
         box.addView(name);
 
-        box.addView(text("Клавиша", 12, Color.GRAY, false));
+        box.addView(text("Клавиша (нажми нужную)", 12, Color.GRAY, false));
         EditText key = new EditText(this);
         key.setText(o.optString("key")); key.setTextColor(Color.BLACK);
         key.setFocusable(true); key.setFocusableInTouchMode(true);
         key.setOnKeyListener((v, code, ev) -> {
             if (ev.getAction() == 0) {
-                if (code == android.view.KeyEvent.KEYCODE_BACK) { key.setText("Esc"); }
-                else key.setText(android.view.KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""));
+                key.setText(code == android.view.KeyEvent.KEYCODE_BACK ? "Esc" : android.view.KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""));
                 return true;
             }
             return false;
         });
         box.addView(key);
-        box.addView(miniBtn("Мышь: ЛКМ", v -> key.setText("MouseLeft")));
-        box.addView(miniBtn("Мышь: ПКМ", v -> key.setText("MouseRight")));
+        LinearLayout mouse = new LinearLayout(this); mouse.setOrientation(LinearLayout.HORIZONTAL);
+        mouse.addView(miniBtn("ЛКМ", v -> key.setText("MouseLeft")), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        mouse.addView(miniBtn("ПКМ", v -> key.setText("MouseRight")), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        box.addView(mouse);
 
         box.addView(text("Прозрачность", 12, Color.GRAY, false));
         SeekBar alpha = new SeekBar(this);
         alpha.setMax(100); alpha.setProgress((int)(o.optDouble("alpha", 0.55) * 100));
         box.addView(alpha);
 
-        box.addView(text("Размер кнопки", 12, Color.GRAY, false));
+        box.addView(text("Размер и скругление", 12, Color.GRAY, false));
         SeekBar size = new SeekBar(this);
         size.setMax(112); size.setProgress(Math.max(0, o.optInt("size", 56) - 28));
         box.addView(size);
 
         new AlertDialog.Builder(this)
-            .setTitle("Редактировать кнопку")
+            .setTitle("Кнопка")
             .setView(box)
             .setPositiveButton("Сохранить", (d, w) -> {
                 try {
@@ -312,36 +416,67 @@ public final class MainActivity extends Activity {
 
     private void buildRenderTab() {
         LinearLayout r = card();
-        r.addView(text("Рендерер", 16, Color.WHITE, true));
-        r.addView(text("Выбери драйвер для запуска игры", 12, Color.rgb(150, 160, 175), false));
-        String[] options = {"MobileGL", "MobileGL + SimpleFPEWrapper (старые версии)", "GL4ES", "Vanilla GL"};
+        r.addView(text("Рендерер", 17, TEXT, true));
+        r.addView(text("Выбери драйвер для запуска игры", 12, MUTED, false));
+        String[] options = {"MobileGL", "MobileGL + SimpleFPEWrapper", "GL4ES", "Vanilla GL"};
         Spinner sp = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sp.setAdapter(ad);
-        int cur = 0;
-        for (int i = 0; i < options.length; i++) if (options[i].startsWith(LauncherConfig.renderer(this))) cur = i;
-        sp.setSelection(cur);
+        for (int i = 0; i < options.length; i++) if (options[i].startsWith(LauncherConfig.renderer(this))) sp.setSelection(i);
         r.addView(sp);
-        r.addView(miniBtn("Сохранить рендерер", v -> {
-            LauncherConfig.setRenderer(this, options[sp.getSelectedItemPosition()].replace(" + SimpleFPEWrapper (старые версии)", ""));
+        r.addView(miniBtn("Сохранить", v -> {
+            LauncherConfig.setRenderer(this, options[sp.getSelectedItemPosition()].replace(" + SimpleFPEWrapper", ""));
             Toast.makeText(this, "Рендерер сохранён", Toast.LENGTH_SHORT).show();
-        }));
+        }), new LinearLayout.LayoutParams(-1, dp(42)));
         content.addView(r, lpCard());
-        addSpace(12);
+
         LinearLayout mg = card();
-        mg.addView(text("MobileGL", 16, Color.WHITE, true));
-        mg.addView(text("Требуется установленный плагин MobileGL (top.mobilegl.plugin.ui) из GitHub tfgh6/MobileGL-Android-Plugin.", 12, Color.rgb(160, 170, 185), false));
+        mg.addView(text("MobileGL", 17, TEXT, true));
+        mg.addView(text("Нужен установленный плагин MobileGL (top.mobilegl.plugin.ui) — github.com/tfgh6/MobileGL-Android-Plugin", 12, MUTED, false));
         mg.addView(miniBtn("Открыть MobileGL", v -> {
             Intent i = getPackageManager().getLaunchIntentForPackage("top.mobilegl.plugin.ui");
             if (i != null) startActivity(i);
             else Toast.makeText(this, "MobileGL не установлен", Toast.LENGTH_SHORT).show();
-        }));
+        }), new LinearLayout.LayoutParams(-1, dp(42)));
         content.addView(mg, lpCard());
     }
 
+    private void buildImportTab() {
+        content.addView(text("Импорт файлов", 17, TEXT, true));
+        content.addView(text("Нажми на категорию — откроется выбор файлов. Моды, шейдеры и ресурс-паки раскладываются автоматически.", 12, MUTED, false));
+        addSpace(10);
+
+        for (int i = 0; i < ImportManager.CATEGORIES.length; i++) {
+            final String cat = ImportManager.CATEGORIES[i];
+            final String cname = ImportManager.CATEGORY_NAMES[i];
+            LinearLayout c = card();
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text(cname + "  ·  " + cat, 16, TEXT, true);
+            head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            int count = ImportManager.list(this, cat).size();
+            head.addView(text(count + " шт.", 12, MUTED, false));
+            c.addView(head);
+            c.addView(miniBtn("Импортировать файлы", v -> {
+                pendingCategory = cat;
+                showImportPicker();
+            }), new LinearLayout.LayoutParams(-1, dp(42)));
+            List<String> files = ImportManager.list(this, cat);
+            if (!files.isEmpty()) {
+                for (int k = 0; k < Math.min(6, files.size()); k++) {
+                    c.addView(text("• " + files.get(k), 12, GREEN, false));
+                }
+                if (files.size() > 6) c.addView(text("… и ещё " + (files.size() - 6), 12, MUTED, false));
+            } else {
+                c.addView(text("Пусто", 12, MUTED, false));
+            }
+            content.addView(c, lpCard());
+        }
+    }
+
     private void launchGame() {
-        long t0 = System.currentTimeMillis();
         Intent i = getPackageManager().getLaunchIntentForPackage("com.mojang.minecraftpe");
         if (i != null) startActivity(i);
         LauncherConfig.addPlayMillis(this, 1000 * 60 * 5);
