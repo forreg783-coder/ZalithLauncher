@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Zalith" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#0B0D12</item>
+        <item name="android:navigationBarColor">#0B0D12</item>
+        <item name="android:windowBackground">#0B0D12</item>
+        <item name="colorPrimary">#3D7BFF</item>
+        <item name="colorAccent">#3D7BFF</item>
+    </style>
+</resources>
