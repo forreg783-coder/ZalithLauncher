@@ -145,17 +145,9 @@ public final class MainActivity extends Activity {
         qlp.setMargins(0, dp(12), 0, 0);
         col.addView(quick, qlp);
 
-        Button imp = pillButton("Импорт файлов", CARD2, TEXT, 50);
-        imp.setOnClickListener(v -> showImportPicker());
+        Button imp = pillButton("Импорт", CARD2, TEXT, 50);
+        imp.setOnClickListener(v -> showCategoryPicker());
         quick.addView(imp, new LinearLayout.LayoutParams(0, dp(50), 1f));
-
-        View gap = new View(this);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(10), 1);
-        quick.addView(gap, glp);
-
-        Button impCat = pillButton("Импорт по категории", CARD2, TEXT, 50);
-        impCat.setOnClickListener(v -> showCategoryPicker());
-        quick.addView(impCat, new LinearLayout.LayoutParams(0, dp(50), 1f));
 
         // вкладки
         LinearLayout nav = new LinearLayout(this);
@@ -184,7 +176,7 @@ public final class MainActivity extends Activity {
 
     private void showCategoryPicker() {
         String[] items = new String[ImportManager.CATEGORY_NAMES.length];
-        for (int i = 0; i < items.length; i++) items[i] = ImportManager.CATEGORY_NAMES[i] + "  (" + ImportManager.CATEGORIES[i] + ")";
+        for (int i = 0; i < items.length; i++) items[i] = ImportManager.CATEGORY_NAMES[i];
         new AlertDialog.Builder(this)
             .setTitle("Куда импортировать?")
             .setItems(items, (d, which) -> {
@@ -208,14 +200,8 @@ public final class MainActivity extends Activity {
         StringBuilder log = new StringBuilder();
         for (Uri u : uris) {
             String name = ImportManager.displayName(this, u);
-            String cat = ImportManager.guessCategory(name);
-            if (pendingCategory != null && !pendingCategory.isEmpty() && !pendingCategory.equals(ImportManager.OTHER)) {
-                // если выбрана категория явно — уважаем её
-                String keep = pendingCategory;
-                pendingCategory = ImportManager.OTHER;
-                cat = keep;
-            }
-            pendingCategory = ImportManager.OTHER;
+            String cat = pendingCategory != null && !pendingCategory.isEmpty() ? pendingCategory : ImportManager.guessCategory(name);
+            pendingCategory = null;
             var f = ImportManager.importFile(this, u, cat);
             if (f != null) {
                 ok++;
@@ -303,6 +289,30 @@ public final class MainActivity extends Activity {
         rb.addView(minus, new LinearLayout.LayoutParams(0, dp(42), 1f));
         rb.addView(plus, new LinearLayout.LayoutParams(0, dp(42), 1f));
         ram.addView(rb);
+
+        LinearLayout manual = new LinearLayout(this); manual.setOrientation(LinearLayout.HORIZONTAL); manual.setGravity(Gravity.CENTER_VERTICAL);
+        EditText ramInput = new EditText(this);
+        ramInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        ramInput.setHint("Введи ОЗУ, МБ");
+        ramInput.setText(String.valueOf(LauncherConfig.ramMb(this)));
+        ramInput.setTextColor(TEXT); ramInput.setHintTextColor(Color.rgb(105, 115, 130));
+        ramInput.setBackground(rounded(CARD2, 10, Color.rgb(46, 56, 76)));
+        ramInput.setPadding(dp(10), dp(6), dp(10), dp(6));
+        manual.addView(ramInput, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        Button ramApply = miniBtn("OK", v -> {
+            try {
+                int mb = Integer.parseInt(ramInput.getText().toString().trim());
+                mb = Math.max(256, Math.min(16384, mb));
+                LauncherConfig.setRamMb(this, mb);
+                ramVal.setText(mb + " МБ");
+                sb.setProgress(Math.max(0, Math.min(72, (mb - 512) / 512)));
+                Toast.makeText(this, "ОЗУ: " + mb + " МБ", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Введи число", Toast.LENGTH_SHORT).show();
+            }
+        });
+        manual.addView(ramApply, new LinearLayout.LayoutParams(dp(60), dp(46)));
+        ram.addView(manual);
         content.addView(ram, lpCard());
 
         LinearLayout user = card();
@@ -477,9 +487,19 @@ public final class MainActivity extends Activity {
     }
 
     private void launchGame() {
-        Intent i = getPackageManager().getLaunchIntentForPackage("com.mojang.minecraftpe");
-        if (i != null) startActivity(i);
+        String[] pkgs = {"com.mojang.minecraftpe", "com.mojang.minecraft", "net.zhuoweizhang.mcpelauncher", "com.fcl.plugin.mobilegl", "com.mio.launcher"};
+        Intent i = null;
+        for (String p : pkgs) {
+            i = getPackageManager().getLaunchIntentForPackage(p);
+            if (i != null) break;
+        }
+        if (i == null) {
+            Toast.makeText(this, "Minecraft не установлен", Toast.LENGTH_LONG).show();
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
         LauncherConfig.addPlayMillis(this, 1000 * 60 * 5);
-        Toast.makeText(this, "Запуск игры… рендер: " + LauncherConfig.renderer(this) + ", RAM " + LauncherConfig.ramMb(this) + " МБ", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Запуск… рендер: " + LauncherConfig.renderer(this) + ", RAM " + LauncherConfig.ramMb(this) + " МБ", Toast.LENGTH_LONG).show();
     }
 }

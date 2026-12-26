@@ -17,12 +17,11 @@ public final class ImportManager {
     public static final String SHADERS = "shaderpacks";
     public static final String RESOURCEPACKS = "resourcepacks";
     public static final String DATAPACKS = "datapacks";
-    public static final String WORLDS = "saves";
     public static final String CONFIGS = "config";
     public static final String OTHER = "imports";
 
-    public static final String[] CATEGORIES = {MODS, SHADERS, RESOURCEPACKS, DATAPACKS, WORLDS, CONFIGS, OTHER};
-    public static final String[] CATEGORY_NAMES = {"Моды", "Шейдеры", "Ресурс-паки", "Дата-паки", "Миры", "Конфиги", "Другое"};
+    public static final String[] CATEGORIES = {MODS, SHADERS, RESOURCEPACKS, DATAPACKS, CONFIGS, OTHER};
+    public static final String[] CATEGORY_NAMES = {"Моды", "Шейдеры", "Ресурс-паки", "Дата-паки", "Конфиги", "Другое"};
 
     public static File dir(Context c, String category) {
         File root = c.getExternalFilesDir(null);
@@ -38,7 +37,6 @@ public final class ImportManager {
         if (n.endsWith(".zip")) {
             if (n.contains("shader")) return SHADERS;
             if (n.contains("resource") || n.contains("pack")) return RESOURCEPACKS;
-            if (n.contains("world") || n.contains("save")) return WORLDS;
             return RESOURCEPACKS;
         }
         if (n.endsWith(".json") || n.endsWith(".toml") || n.endsWith(".cfg") || n.endsWith(".conf") || n.endsWith(".txt") || n.endsWith(".properties")) return CONFIGS;
