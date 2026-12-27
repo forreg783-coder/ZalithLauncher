@@ -189,6 +189,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 4102 && data != null) {
+            if (data.getComponent() != null) {
+                Intent i = new Intent(Intent.ACTION_MAIN);
+                i.addCategory(Intent.CATEGORY_LAUNCHER);
+                i.setComponent(data.getComponent());
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                LauncherConfig.addPlayMillis(this, 1000 * 60 * 5);
+            }
+            return;
+        }
         if (req != REQ_IMPORT || res != RESULT_OK || data == null) return;
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) {
@@ -377,21 +388,23 @@ public final class MainActivity extends Activity {
         name.setText(o.optString("name")); name.setTextColor(Color.BLACK);
         box.addView(name);
 
-        box.addView(text("Клавиша (нажми нужную)", 12, Color.GRAY, false));
-        EditText key = new EditText(this);
-        key.setText(o.optString("key")); key.setTextColor(Color.BLACK);
-        key.setFocusable(true); key.setFocusableInTouchMode(true);
-        key.setOnKeyListener((v, code, ev) -> {
-            if (ev.getAction() == 0) {
-                key.setText(code == android.view.KeyEvent.KEYCODE_BACK ? "Esc" : android.view.KeyEvent.keyCodeToString(code).replace("KEYCODE_", ""));
-                return true;
-            }
-            return false;
-        });
-        box.addView(key);
+        box.addView(text("Клавиша", 12, Color.GRAY, false));
+        Button keyBtn = miniBtn("Клавиша: " + o.optString("key"), null);
+        keyBtn.setTextSize(14);
+        String[] chosen = {o.optString("key", "W")};
+        keyBtn.setText("Клавиша: " + chosen[0]);
+        keyBtn.setOnClickListener(v -> KeyPickerDialog.show(this, chosen[0], (key, shown) -> {
+            chosen[0] = key;
+            keyBtn.setText("Клавиша: " + shown);
+        }));
+        box.addView(keyBtn, new LinearLayout.LayoutParams(-1, dp(46)));
+
+        box.addView(text("Мышь", 12, Color.GRAY, false));
         LinearLayout mouse = new LinearLayout(this); mouse.setOrientation(LinearLayout.HORIZONTAL);
-        mouse.addView(miniBtn("ЛКМ", v -> key.setText("MouseLeft")), new LinearLayout.LayoutParams(0, dp(40), 1f));
-        mouse.addView(miniBtn("ПКМ", v -> key.setText("MouseRight")), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        String[][] mm = {{"ЛКМ", "MouseLeft"}, {"ПКМ", "MouseRight"}, {"СКМ", "MouseMiddle"}};
+        for (String[] m : mm) {
+            mouse.addView(miniBtn(m[0], v -> { chosen[0] = m[1]; keyBtn.setText("Клавиша: " + m[0]); }), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        }
         box.addView(mouse);
 
         box.addView(text("Прозрачность", 12, Color.GRAY, false));
@@ -411,7 +424,7 @@ public final class MainActivity extends Activity {
                 try {
                     o.put("name", name.getText().toString());
                     o.put("label", o.optString("label", name.getText().toString()));
-                    o.put("key", key.getText().toString());
+                    o.put("key", chosen[0]);
                     o.put("alpha", alpha.getProgress() / 100.0);
                     o.put("size", 28 + size.getProgress());
                     JSONArray arr = LauncherConfig.controls(this);
@@ -446,8 +459,15 @@ public final class MainActivity extends Activity {
         mg.addView(text("Нужен установленный плагин MobileGL (top.mobilegl.plugin.ui) — github.com/tfgh6/MobileGL-Android-Plugin", 12, MUTED, false));
         mg.addView(miniBtn("Открыть MobileGL", v -> {
             Intent i = getPackageManager().getLaunchIntentForPackage("top.mobilegl.plugin.ui");
-            if (i != null) startActivity(i);
-            else Toast.makeText(this, "MobileGL не установлен", Toast.LENGTH_SHORT).show();
+            if (i == null) i = getPackageManager().getLaunchIntentForPackage("top.mobilegl.plugin");
+            if (i != null) { startActivity(i); return; }
+            try {
+                Intent market = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=top.mobilegl.plugin.ui"));
+                startActivity(market);
+            } catch (Exception e) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/tfgh6/MobileGL-Android-Plugin/releases"))); }
+                catch (Exception e2) { Toast.makeText(this, "MobileGL не установлен", Toast.LENGTH_SHORT).show(); }
+            }
         }), new LinearLayout.LayoutParams(-1, dp(42)));
         content.addView(mg, lpCard());
     }
@@ -487,19 +507,26 @@ public final class MainActivity extends Activity {
     }
 
     private void launchGame() {
-        String[] pkgs = {"com.mojang.minecraftpe", "com.mojang.minecraft", "net.zhuoweizhang.mcpelauncher", "com.fcl.plugin.mobilegl", "com.mio.launcher"};
-        Intent i = null;
+        // 1) Pojav-совместимые и мобильные Minecraft
+        String[] pkgs = {
+            "net.kdt.pojavlaunch", "com.mio.launcher", "com.fcl.plugin.mobilegl",
+            "com.fcl.plugin", "com.tungsten.fcl", "com.mojang.minecraftpe",
+            "net.zhuoweizhang.mcpelauncher", "com.mojang.minecraft"
+        };
         for (String p : pkgs) {
-            i = getPackageManager().getLaunchIntentForPackage(p);
-            if (i != null) break;
+            Intent i = getPackageManager().getLaunchIntentForPackage(p);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                LauncherConfig.addPlayMillis(this, 1000 * 60 * 5);
+                Toast.makeText(this, "Запуск " + p + " · " + LauncherConfig.renderer(this) + " · " + LauncherConfig.ramMb(this) + " МБ", Toast.LENGTH_LONG).show();
+                return;
+            }
         }
-        if (i == null) {
-            Toast.makeText(this, "Minecraft не установлен", Toast.LENGTH_LONG).show();
-            return;
-        }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(i);
-        LauncherConfig.addPlayMillis(this, 1000 * 60 * 5);
-        Toast.makeText(this, "Запуск… рендер: " + LauncherConfig.renderer(this) + ", RAM " + LauncherConfig.ramMb(this) + " МБ", Toast.LENGTH_LONG).show();
+        // 2) если ничего не найдено — показать диалог выбора приложения
+        Toast.makeText(this, "Minecraft-лаунчер не найден — выбери приложение вручную", Toast.LENGTH_LONG).show();
+        Intent pick = new Intent(Intent.ACTION_MAIN);
+        pick.addCategory(Intent.CATEGORY_LAUNCHER);
+        startActivityForResult(Intent.createChooser(pick, "Запустить игру через…"), 4102);
     }
 }
